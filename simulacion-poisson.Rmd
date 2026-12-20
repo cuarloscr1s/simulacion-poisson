@@ -1,0 +1,229 @@
+---
+title: "Tres algoritmos para simular la distribución Poisson"
+author: "Carlos Alberto Crispin Montes"
+date: "Simulación Estocástica · Facultad de Ciencias, UNAM · 2026"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    number_sections: true
+fontsize: 11pt
+geometry: margin=2.5cm
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{float}
+  - \renewcommand{\figurename}{Figura}
+  - \renewcommand{\tablename}{Tabla}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  fig.pos = "H",
+  fig.path = "figs/",
+  dev = c("pdf", "png"),
+  dpi = 150
+)
+
+library(ggplot2)
+
+source("R/algoritmos_poisson.R")
+
+fmt <- function(x, d = 2) formatC(x, format = "f", digits = d)
+```
+
+# Objetivo
+
+Queremos simular una variable aleatoria $X \sim \text{Poisson}(\lambda)$, con función de masa
+$$
+\mathbb{P}(X = k) = \frac{\lambda^k e^{-\lambda}}{k!}, \qquad k = 0, 1, 2, \dots
+$$
+Implementamos tres algoritmos, comprobamos que los tres generan muestras compatibles con la distribución Poisson y comparamos su tiempo de ejecución según el tamaño de muestra $n$ y el parámetro $\lambda$. Como referencia incluimos `rpois()`, el generador de R.
+
+# Algoritmos
+
+## Transformada inversa evaluando la masa de forma exacta
+
+Como la Poisson es discreta, su función de distribución se construye sumando las probabilidades puntuales:
+$$
+F(k) = \mathbb{P}(X \le k) = \sum_{j=0}^{k} \frac{\lambda^j e^{-\lambda}}{j!}.
+$$
+Con la inversa generalizada, dado $U \sim U(0,1)$ el valor simulado es el primer $k$ tal que $F(k) \ge U$. El algoritmo va acumulando los términos de la masa uno a uno hasta que la suma parcial alcanza o rebasa a $U$; en esta versión cada término se calcula desde cero, con una exponencial, una potencia y un factorial.
+
+## Transformada inversa con la propiedad recursiva de la masa
+
+Es el mismo algoritmo, pero cada término se obtiene del anterior:
+$$
+\mathbb{P}(X = 0) = e^{-\lambda}, \qquad \mathbb{P}(X = k) = \mathbb{P}(X = k - 1)\,\frac{\lambda}{k}.
+$$
+Así, cada paso cuesta una multiplicación y una división en lugar de evaluar la masa completa.
+
+## A partir del proceso Poisson
+
+Si $T_1, T_2, \dots$ son independientes con distribución $\text{Exp}(\lambda)$, los tiempos de llegada $T_1 + \dots + T_j$ forman un proceso Poisson de tasa $\lambda$, y el número de llegadas en $[0, 1]$ tiene distribución $\text{Poisson}(\lambda)$. El algoritmo simula tiempos entre llegadas y se detiene en el primer $N$ tal que
+$$
+T_1 + \dots + T_N \le 1 < T_1 + \dots + T_N + T_{N+1};
+$$
+el valor simulado es $X = N$.
+
+## Costo de cada algoritmo
+
+En los dos métodos de la inversa, el ciclo da tantas vueltas como el valor simulado, así que en promedio da $\mathbb{E}[X] = \lambda$ vueltas por cada muestra. El del proceso Poisson genera $N + 1$ exponenciales, es decir, $\lambda + 1$ en promedio. Los tres crecen linealmente con $\lambda$ y con $n$; lo que cambia es el costo de cada paso.
+
+## Código
+
+```{r codigo, echo=TRUE, eval=FALSE, code=readLines("R/algoritmos_poisson.R")}
+```
+
+# Validación
+
+Generamos $n = 10{,}000$ valores con cada algoritmo y $\lambda = 12$, y comparamos con la distribución teórica.
+
+```{r muestras}
+set.seed(2026)
+lambda_test <- 12
+n_test      <- 10000
+
+muestras <- list(
+  "Inversa"         = rpois_inversa(n_test, lambda_test),
+  "Recursiva"       = rpois_recursiva(n_test, lambda_test),
+  "Proceso Poisson" = rpois_proceso(n_test, lambda_test)
+)
+```
+
+```{r momentos}
+momentos <- data.frame(
+  Algoritmo = names(muestras),
+  Media     = sapply(muestras, mean),
+  Varianza  = sapply(muestras, var)
+)
+
+knitr::kable(momentos, digits = 3, row.names = FALSE, booktabs = TRUE,
+             caption = paste0("Media y varianza muestrales. En una Poisson(", lambda_test,
+                              ") ambas valen ", lambda_test, "."))
+```
+
+Las medias y varianzas de los tres algoritmos quedan cerca de $\lambda = `r lambda_test`$, como se espera de una Poisson, en la que media y varianza son iguales a $\lambda$.
+
+```{r validacion, fig.width=8, fig.height=3.4, out.width="100%", fig.cap="Frecuencias relativas observadas (barras) y probabilidades teóricas de una Poisson(12) (puntos)."}
+frecuencias <- do.call(rbind, lapply(names(muestras), function(nombre) {
+  X <- muestras[[nombre]]
+  k <- 0:max(X)
+  data.frame(algoritmo = nombre,
+             k         = k,
+             observada = tabulate(X + 1, nbins = length(k)) / length(X),
+             teorica   = dpois(k, lambda_test))
+}))
+frecuencias$algoritmo <- factor(frecuencias$algoritmo, levels = names(muestras))
+
+ggplot(frecuencias, aes(x = k)) +
+  geom_col(aes(y = observada), fill = "darkred", alpha = 0.85) +
+  geom_point(aes(y = teorica), size = 1.4) +
+  facet_wrap(~ algoritmo) +
+  labs(x = "k", y = "Probabilidad") +
+  theme_minimal()
+```
+
+En la Figura \ref{fig:validacion} las barras (frecuencias simuladas) siguen a los puntos (probabilidades teóricas) en los tres algoritmos.
+
+Para confirmarlo formalmente aplicamos la prueba chi-cuadrada de bondad de ajuste con $H_0$: la muestra proviene de una $\text{Poisson}(`r lambda_test`)$. La aproximación chi-cuadrada requiere frecuencias esperadas de al menos 5 en cada categoría, así que agrupamos las colas en $\{X \le a\}$ y $\{X \ge b\}$. Como $\lambda$ es conocida, los grados de libertad son el número de categorías menos uno.
+
+```{r chi2}
+chi2 <- lapply(muestras, prueba_chi2_poisson, lambda = lambda_test)
+
+tabla_chi2 <- data.frame(
+  Algoritmo        = names(chi2),
+  Categorias       = sapply(chi2, `[[`, "categorias"),
+  Estadistico      = sapply(chi2, `[[`, "estadistico"),
+  gl               = sapply(chi2, `[[`, "gl"),
+  p_valor          = sapply(chi2, `[[`, "p_valor"),
+  Esperada_minima  = sapply(chi2, `[[`, "min_esperada")
+)
+
+knitr::kable(tabla_chi2, digits = c(0, 0, 2, 0, 3, 1), row.names = FALSE, booktabs = TRUE,
+             col.names = c("Algoritmo", "Categorías", "$\\chi^2$", "gl", "Valor p",
+                           "Frecuencia esperada mínima"),
+             escape = FALSE,
+             caption = "Prueba chi-cuadrada de bondad de ajuste a una Poisson(12).")
+```
+
+Los valores p van de `r fmt(min(tabla_chi2$p_valor), 3)` a `r fmt(max(tabla_chi2$p_valor), 3)`, todos por arriba de $\alpha = 0.05$: no hay evidencia para rechazar que las muestras provienen de una $\text{Poisson}(`r lambda_test`)$. La prueba confirma lo que ya mostraban la Tabla 1 y la Figura \ref{fig:validacion}.
+
+# Tiempo de ejecución
+
+Medimos el tiempo mediano de cada algoritmo para $n = 100, 1{,}000, 10{,}000, 100{,}000$ y $\lambda = 1, 10, 50$ con el paquete `bench`, que repite cada medición al menos cinco veces. El código está en `R/benchmark.R`, que guarda los resultados en `resultados/tiempos.csv`; si ese archivo existe, este reporte lo lee en lugar de volver a medir.
+
+```{r tiempos-datos}
+if (!file.exists("resultados/tiempos.csv")) source("R/benchmark.R")
+
+tiempos <- read.csv("resultados/tiempos.csv")
+tiempos$algoritmo <- factor(tiempos$algoritmo,
+                            levels = c("Inversa", "Recursiva", "Proceso", "rpois"))
+
+# Tiempos con n = 100,000 en formato ancho
+t_max <- subset(tiempos, n == max(n))
+ancho <- reshape(t_max[, c("lambda", "algoritmo", "segundos")],
+                 idvar = "lambda", timevar = "algoritmo", direction = "wide")
+names(ancho) <- sub("segundos.", "", names(ancho), fixed = TRUE)
+
+razon <- function(a, b) ancho[[a]] / ancho[[b]]
+
+# ¿En cuántas combinaciones de n y lambda la recursiva fue la más rápida de las tres?
+mas_rapida <- by(subset(tiempos, algoritmo != "rpois"),
+                 list(tiempos$n[tiempos$algoritmo != "rpois"],
+                      tiempos$lambda[tiempos$algoritmo != "rpois"]),
+                 function(d) as.character(d$algoritmo[which.min(d$segundos)]))
+n_recursiva <- sum(unlist(mas_rapida) == "Recursiva")
+n_casos     <- length(unlist(mas_rapida))
+```
+
+```{r tiempos, fig.width=8, fig.height=3.6, out.width="100%", fig.cap="Tiempo mediano de ejecución según el tamaño de muestra, para cada valor de $\\lambda$ (ejes en escala logarítmica)."}
+ggplot(tiempos, aes(x = n, y = segundos, colour = algoritmo)) +
+  geom_line() +
+  geom_point(size = 1.5) +
+  facet_wrap(~ lambda, labeller = label_bquote(lambda == .(lambda))) +
+  scale_x_log10(breaks = c(1e2, 1e3, 1e4, 1e5),
+                labels = c("100", "1 mil", "10 mil", "100 mil")) +
+  scale_y_log10(labels = function(x) format(x, scientific = FALSE, drop0trailing = TRUE)) +
+  scale_colour_manual(values = c(Inversa = "#1F4E79", Recursiva = "darkred",
+                                 Proceso = "#E69F00", rpois = "grey50")) +
+  labs(x = "n", y = "Tiempo mediano (segundos)", colour = NULL) +
+  theme_minimal() +
+  theme(legend.position = "bottom",
+        panel.spacing.x = unit(1.6, "lines"))
+```
+
+```{r tabla-tiempos}
+tabla_tiempos <- data.frame(
+  lambda    = ancho$lambda,
+  Inversa   = ancho$Inversa,
+  Recursiva = ancho$Recursiva,
+  Proceso   = ancho$Proceso,
+  rpois     = 1000 * ancho$rpois
+)
+
+knitr::kable(tabla_tiempos, digits = c(0, 3, 3, 3, 2), row.names = FALSE, booktabs = TRUE,
+             col.names = c("$\\lambda$", "Inversa (s)", "Recursiva (s)", "Proceso (s)", "rpois (ms)"),
+             escape = FALSE,
+             caption = "Tiempo mediano para generar n = 100,000 valores.")
+```
+
+**Lo que observamos.**
+
+* **La recursiva es la más rápida de las tres** en `r if (n_recursiva == n_casos) paste("las", n_casos) else paste(n_recursiva, "de las", n_casos)` combinaciones de $n$ y $\lambda$. Con $n = 100{,}000$, la inversa exacta tarda entre `r fmt(min(razon("Inversa", "Recursiva")), 1)` y `r fmt(max(razon("Inversa", "Recursiva")), 1)` veces más, y el proceso Poisson entre `r fmt(min(razon("Proceso", "Recursiva")), 1)` y `r fmt(max(razon("Proceso", "Recursiva")), 1)` veces más.
+* **El tiempo crece linealmente con $n$** en los tres algoritmos (rectas paralelas de pendiente 1 en la Figura \ref{fig:tiempos}): cada valor se genera de forma independiente.
+* **La diferencia crece con $\lambda$.** Los tres dan en promedio del orden de $\lambda$ pasos por muestra, pero el costo de cada paso es distinto. La recursiva hace una multiplicación y una división; la inversa exacta evalúa una exponencial, una potencia y un factorial; el proceso Poisson llama a `rexp()` en cada paso, que es lo más caro. Por eso, de $\lambda = 1$ a $\lambda = 50$, el tiempo de la recursiva apenas se multiplica por `r fmt(ancho$Recursiva[ancho$lambda == 50] / ancho$Recursiva[ancho$lambda == 1], 1)`, mientras que el del proceso se multiplica por `r fmt(ancho$Proceso[ancho$lambda == 50] / ancho$Proceso[ancho$lambda == 1], 1)`. Con $\lambda$ pequeña el costo fijo de cada muestra (generar $U$ y entrar al ciclo) pesa más que los pasos del ciclo, y las diferencias se reducen.
+* **`rpois()` es mucho más rápido** (entre `r round(min(razon("Recursiva", "rpois")))` y `r round(max(razon("Recursiva", "rpois")))` veces más que la recursiva con $n = 100{,}000$), porque está escrito en C, genera toda la muestra de una vez y, para $\lambda \ge 10$, usa el algoritmo de Ahrens y Dieter (1982), cuyo costo casi no depende de $\lambda$.
+
+# Conclusiones
+
+Los tres algoritmos generan muestras compatibles con una $\text{Poisson}(\lambda)$: las medias y varianzas quedan cerca de $\lambda$, las frecuencias siguen a la masa teórica y ninguna prueba chi-cuadrada rechaza al 5%. Entre los tres, el más eficiente en todos los casos es la inversa con la propiedad recursiva: hace el mismo número de pasos que la inversa exacta, pero cada paso es mucho más barato. El proceso Poisson es el más lento y el que más empeora al crecer $\lambda$.
+
+**Limitaciones.** Los dos métodos de la inversa empiezan con $e^{-\lambda}$, que en aritmética de doble precisión se vuelve 0 para $\lambda$ mayor que 745 aproximadamente; ahí la suma acumulada nunca alcanza a $U$ y el ciclo no termina. Además, los tres algoritmos tienen costo proporcional a $\lambda$, así que para $\lambda$ grande conviene un método como el de Ahrens y Dieter, que usa `rpois()`.
+
+# Referencias
+
+* Ahrens, J. H. y Dieter, U. (1982). Computer generation of Poisson deviates from modified normal distributions. *ACM Transactions on Mathematical Software*, 8(2), 163–179.
+* Ross, S. M. (2013). *Simulation* (5.ª ed.). Academic Press.
