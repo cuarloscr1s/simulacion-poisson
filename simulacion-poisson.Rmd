@@ -695,7 +695,7 @@ Aplicamos la prueba chi-cuadrada de bondad de ajuste a los tres métodos, con $d
 Por lo tanto los tres algoritmos implementados logran generar muestras que efectivamente siguen una distribución Poisson.
 
 
-***(e) Compara el tiempo de ejecuci ́on de los tres algoritmos para generar muestras de taãn  n = 100, 1000, 10000, 100000 y para λ = 1, 10, 50. ¿Cu ́al resulta m ́as eficiente en cada caso? Discute los resultados considerando tanto el tiempo de c ́omputo como las opera-ciones requeridas por cada algoritmo.***
+***(e) Compara el tiempo de ejecución de los tres algoritmos para generar muestras de tamaño n = 100, 1000, 10000, 100000 y para $\lambda$ = 1, 10, 50. ¿Cuál resulta más eficiente en cada caso? Discute los resultados considerando tanto el tiempo de cómputo como las operaciones requeridas por cada algoritmo.***
 
 ``` {r, echo = TRUE}
 library(microbenchmark)
@@ -755,6 +755,6 @@ ggplot(tiempos_long, aes(x = n, y = tiempo, colour = algoritmo)) +
   theme_minimal()
 ```
 
-Podemos observar que el mejor algoritmo en cuanto a rapidez es el recursivo. El algoritmo recursivo el más rápuido porque usa la probabilidad anterior, mientras que el método de la inversa hace los calculos de manera repetida i en el proceso Poisson el tiempo de ejecución aumenta al aumentar la lambda.
+Podemos observar que el mejor algoritmo en cuanto a rapidez es el recursivo. El algoritmo recursivo el más rápido porque usa la probabilidad anterior, mientras que el método de la inversa hace los calculos de manera repetida y en el proceso Poisson el tiempo de ejecución aumenta al aumentar la lambda.
 
 
