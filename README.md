@@ -21,7 +21,16 @@ Los tres dan en promedio del orden de $\lambda$ pasos por cada valor simulado; l
 ## Resultados
 
 - **Los tres generan una Poisson.** Con $\lambda = 12$ y 10,000 valores por algoritmo, la media y la varianza estimadas coinciden, como se espera de una Poisson. La prueba chi-cuadrada de bondad de ajuste (cola derecha agrupada en $k \ge 30$, 30 grados de libertad) no rechaza en ningún caso: $\chi^2 = 23$ ($p = 0.8$) para la inversa, $\chi^2 = 38$ ($p = 0.1$) para la recursiva y $\chi^2 = 18$ ($p = 1$) para el proceso Poisson.
+
+  ![Frecuencias simuladas y probabilidades teóricas de una Poisson(12) para cada algoritmo](figs/frecuencias.png)
+
+  *Frecuencias simuladas (barras) y probabilidades teóricas de una Poisson(12) (puntos).*
+
 - **La recursiva es la más rápida.** Medimos con `microbenchmark` (mediana de 6 repeticiones) para $n = 100, 1000, 10000, 100000$ y $\lambda = 1, 10, 50$. La recursiva reutiliza la probabilidad anterior, la inversa exacta recalcula cada término desde cero y en el proceso Poisson el tiempo crece al aumentar $\lambda$.
+
+  ![Tiempo mediano de ejecución de cada algoritmo según n y λ](figs/tiempos.png)
+
+  *Tiempo mediano de ejecución de cada algoritmo según n y λ.*
 
 ## Limitaciones
 
