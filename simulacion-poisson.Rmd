@@ -1,224 +1,760 @@
 ---
-title: "Tres algoritmos para simular la distribución Poisson"
+title: "Simulación Estocástica: Tarea 2"
 author: "Carlos Alberto Crispin Montes"
-date: "Simulación Estocástica · Facultad de Ciencias, UNAM · 2026"
+date: "`r Sys.Date()`"
 output:
   pdf_document:
     latex_engine: xelatex
-    number_sections: true
+    toc: false
+    toc_depth: 2
+    number_sections: false
+    
 fontsize: 11pt
 geometry: margin=2.5cm
-header-includes:
-  - \usepackage{booktabs}
-  - \usepackage{float}
-  - \renewcommand{\figurename}{Figura}
-  - \renewcommand{\tablename}{Tabla}
 ---
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(
   echo = FALSE,
   warning = FALSE,
-  message = FALSE,
-  fig.align = "center",
-  fig.pos = "H",
-  fig.path = "figs/",
-  dev = c("pdf", "png"),
-  dpi = 150
+  message = FALSE
 )
 
-library(ggplot2)
-
-source("R/algoritmos_poisson.R")
-
-fmt <- function(x, d = 2) formatC(x, format = "f", digits = d)
 ```
 
-# Objetivo
 
-Queremos simular una variable aleatoria $X \sim \text{Poisson}(\lambda)$, con función de masa
+### 1. Implementa el generador de numeros aleatorios (PRNG) propuesto por Wichmann & Hill en 1982, el cual se define como: 
+
 $$
-\mathbb{P}(X = k) = \frac{\lambda^k e^{-\lambda}}{k!}, \qquad k = 0, 1, 2, \dots
+X_{n+1} = 171X_n \pmod{30269}
 $$
-Implementamos tres algoritmos, comprobamos que los tres generan muestras compatibles con la distribución Poisson y comparamos su tiempo de ejecución según el tamaño de muestra $n$ y el parámetro $\lambda$. Como referencia incluimos `rpois()`, el generador de R.
 
-# Algoritmos
-
-## Transformada inversa evaluando la masa de forma exacta
-
-Como la Poisson es discreta, su función de distribución se construye sumando las probabilidades puntuales:
 $$
-F(k) = \mathbb{P}(X \le k) = \sum_{j=0}^{k} \frac{\lambda^j e^{-\lambda}}{j!}.
+Y_{n+1} = 172Y_n \pmod{30307}
 $$
-Con la inversa generalizada, dado $U \sim U(0,1)$ el valor simulado es el primer $k$ tal que $F(k) \ge U$. El algoritmo va acumulando los términos de la masa uno a uno hasta que la suma parcial alcanza o rebasa a $U$; en esta versión cada término se calcula desde cero, con una exponencial, una potencia y un factorial.
 
-## Transformada inversa con la propiedad recursiva de la masa
-
-Es el mismo algoritmo, pero cada término se obtiene del anterior:
 $$
-\mathbb{P}(X = 0) = e^{-\lambda}, \qquad \mathbb{P}(X = k) = \mathbb{P}(X = k - 1)\,\frac{\lambda}{k}.
+Z_{n+1} = 170Z_n \pmod{30323}.
 $$
-Así, cada paso cuesta una multiplicación y una división en lugar de evaluar la masa completa.
 
-## A partir del proceso Poisson
+Y así, definimos un valor en el intervalo unitario como:
 
-Si $T_1, T_2, \dots$ son independientes con distribución $\text{Exp}(\lambda)$, los tiempos de llegada $T_1 + \dots + T_j$ forman un proceso Poisson de tasa $\lambda$, y el número de llegadas en $[0, 1]$ tiene distribución $\text{Poisson}(\lambda)$. El algoritmo simula tiempos entre llegadas y se detiene en el primer $N$ tal que
 $$
-T_1 + \dots + T_N \le 1 < T_1 + \dots + T_N + T_{N+1};
+U_{n+1}
+=
+\left(
+\frac{X_{n+1}}{30269}
++
+\frac{Y_{n+1}}{30307}
++
+\frac{Z_{n+1}}{30323}
+\right)
+\pmod{1}.
 $$
-el valor simulado es $X = N$.
 
-## Costo de cada algoritmo
+**(a) Elige semillas iniciales $X_0$, $Y_0$, $Z_0$ mayores a cero y menores a $30269$, $30307$ y $30323$, respectivamente, y genera una muestra de tamaño $10,000$.**
 
-En los dos métodos de la inversa, el ciclo da tantas vueltas como el valor simulado, así que en promedio da $\mathbb{E}[X] = \lambda$ vueltas por cada muestra. El del proceso Poisson genera $N + 1$ exponenciales, es decir, $\lambda + 1$ en promedio. Los tres crecen linealmente con $\lambda$ y con $n$; lo que cambia es el costo de cada paso.
+```{r libraries, include=FALSE}
 
-## Código
+# Libraries
+library(ggplot2)         # Version 4.0.2
+library(patchwork)
+library(ggthemes)        # Version 5.2.0
+library(dplyr)           # Version 1.2.0
+library(DescTools)       # Version 0.99.60
+library(randtoolbox)     # Version 2.0.5
 
-```{r codigo, echo=TRUE, eval=FALSE, code=readLines("R/algoritmos_poisson.R")}
 ```
 
-# Validación
 
-Generamos $n = 10{,}000$ valores con cada algoritmo y $\lambda = 12$, y comparamos con la distribución teórica.
+```{r wichmann-hill, echo=TRUE}
 
-```{r muestras}
+WH = function(X0, Y0, Z0, n){
+  
+  # Vectores para guardar los datos generados 
+  X = numeric(n + 1)
+  Y = numeric(n + 1)
+  Z = numeric(n + 1)
+  U = numeric(n + 1)
+  
+  # Initial seeds
+  X[1] = X0
+  Y[1] = Y0
+  Z[1] = Z0
+  
+  # Generate the sequence
+  for(i in 1:n){
+    
+    # Wichmann-Hill recursions
+    X[i+1] = (171 * X[i]) %% 30269
+    Y[i+1] = (172 * Y[i]) %% 30307
+    Z[i+1] = (170 * Z[i]) %% 30323
+    
+    # Transform the states into a number in [0,1)
+    U[i+1] = (
+      X[i+1] / 30269 +
+      Y[i+1] / 30307 +
+      Z[i+1] / 30323
+    ) %% 1
+  }
+  
+  return(U)
+}
+############################################################
+
+
+############################################################
+# (a) Genera una muestra de tamaño 10,000
+############################################################
+
+# seed´s iniciales
+X0 = 12345
+Y0 = 23456
+Z0 = 1234
+
+# tamaño de muestra
+n = 10000
+
+# genera la muestra
+u = WH(X0, Y0, Z0, n)[-1]
+
+# guarda los resultados en un dataframe
+res = data.frame(
+  iteration = 1:n,
+  u = u
+)
+
+N = nrow(res)
+
+# Muestra los primeros valores
+
+head(res)
+
+############################################################
+```
+
+
+**(b) Con base en las herramientas gráficas y pruebas estadísticas estudiadas en el curso, evalúa si existe evidencia de desviaciones importantes de uniformidad o independencia en la secuencia generada.**
+
+``` {r, echo = TRUE}
+
+# Q-Q plot
+ggplot(res, aes(sample = u)) +
+  geom_qq(distribution = stats::qunif) +
+  geom_qq_line(
+    distribution = stats::qunif,
+    colour = "darkred"
+  ) +
+  labs(
+    x = "Teóricos",
+    y = "Empíricos"
+  ) +
+  theme_minimal()
+
+
+# Histogram
+ggplot(res, aes(x = u)) +
+  geom_histogram(
+    breaks = seq(0, 1, by = 0.1),
+    bins = 10,
+    colour = "black",
+    fill = "darkred"
+  ) +
+  labs(
+    x = expression(U[n]),
+    y = "Frecuencia"
+  ) +
+  theme_minimal()
+
+
+```
+
+
+En el Q-Q plot se puede observar que los puntos se ajustan de manera prácticamente perfecta a la recta identidad y = x en todo [0,1], sin curvatura en los extremos ni en la parte central. Esto es una evidencia fuerte de que la distribución empírica de la muestra generada por el método PRNG de Wichmann-Hill es consistente con la distribución uniforme teórica.
+
+En el histograma se puede observar como se distribuyen las barras centrales de forma homogenea alrededor de la frecuencia esperada (10000/10 = 1000).
+
+``` {r, echo = TRUE}
+
+# Kolmogorov-Smirnov test
+ks.test(res$u, "punif")
+
+```
+
+La prueba de Kolmogorov-Smirnov nos dice qué tan lejos está la distribución empírica de nuestra muestra de la $U(0,1)$ teórica. Aquí obtuvimos $D = 0.0051$, un valor bastante pequeño, lo que ya nos dice que la máxima diferencia entre ambas curvas es casi nula. El $p$-value que acompaña a este estadístico es $p = 0.9583$, muy por arriba de cualquier nivel de significancia razonable ($\alpha = 0.05$), así que no tenemos evidencia para rechazar $H_0$. En otras palabras, todo apunta a que la secuencia generada por el PRNG de Wichmann-Hill se comporta como uniforme, tal como ya sugería el Q-Q plot.
+
+``` {r, echo = TRUE}
+
+# Runs test
+RunsTest(res$u > 0.5, exact = FALSE)
+
+
+```
+
+
+Al hacer el run test con la aproximación normal se obtuvo $z = 0.090$ y $p = 0.9283$. El estadístico $z$ tan cercano a 0 indica que el número de corridas observado (5006) prácticamente coincide con el esperado bajo independencia ($m = 5003$, $n = 4997$), y el $p$-value, muy por arriba de $\alpha = 0.05$, confirma que no hay evidencia para rechazar $H_0$ de independencia. Por lo tanto no se detecta dependencia serial en la secuencia generada.
+
+``` {r, echo = TRUE}
+
+# ACF
+h = floor(N / 4)
+
+acf_obj = acf(
+  res$u,
+  lag.max = h,
+  plot = FALSE
+)
+
+# Approximate 95% bounds
+acf_df = data.frame(
+  lag   = as.vector(acf_obj$lag),
+  acf   = as.vector(acf_obj$acf),
+  upper = 1.96 / sqrt(N),
+  lower = -1.96 / sqrt(N)
+)
+
+# Remove lag zero
+acf_df = acf_df %>%
+  filter(lag > 0)
+
+# ACF plot
+ggplot(acf_df, aes(x = lag, y = acf)) +
+  geom_segment(
+    aes(xend = lag, y = 0, yend = acf)
+  ) +
+  geom_point(size = 1) +
+  geom_hline(yintercept = 0) +
+  geom_hline(
+    yintercept = c(
+      -1.96 / sqrt(N),
+      1.96 / sqrt(N)
+    ),
+    linetype = 2,
+    colour = "blue"
+  ) +
+  labs(
+    x = expression(h),
+    y = "ACF"
+  ) +
+  theme_minimal()
+
+
+```
+
+
+El correlograma (ACF) muestra la autocorrelación muestral de la secuencia para distintos rezagos $h$. Bajo independencia se espera que, por puro azar, alrededor de un 5% de los rezagos rebasen las bandas de confianza aproximadas al 95% ($\pm 1.96/\sqrt{N}$). En la gráfica se observan solo unos pocos picos aislados que cruzan esas bandas, sin ningún patrón sistemático como decaimiento, oscilación regular o agrupamiento en rezagos específicos. Esto es justo lo que se esperaría si la secuencia fuera independiente.
+
+``` {r, echo = TRUE}
+
+# Ljung-Box test
+Box.test(
+  res$u,
+  lag = 10,
+  type = "Ljung-Box"
+)
+
+```
+
+Con $X^2 = 7.662$, $df = 10$ y $p = 0.6618$, Ljung-Box tampoco encuentra evidencia de autocorrelación conjunta hasta el rezago 10, confirmando lo que ya sugería el ACF.
+
+``` {r, echo = TRUE}
+
+# Consecutive pairs (U_n, U_{n+1})
+lag_pairs = data.frame(
+  U_n  = head(res$u, -1),
+  U_n1 = tail(res$u, -1)
+)
+
+ggplot(lag_pairs, aes(x = U_n, y = U_n1)) +
+  geom_point(alpha = 0.6) +
+  coord_equal(
+    xlim = c(0, 1),
+    ylim = c(0, 1)
+  ) +
+  labs(
+    x = expression(U[n]),
+    y = expression(U[n+1])
+  ) +
+  theme_minimal()
+
+
+# Serial test
+serial.test(res$u)
+############################################################
+```
+
+
+El diagrama de dispersión de pares consecutivos $(U_n, U_{n+1})$ es una herramienta clásica para detectar dependencia de corto plazo. En la gráfica se observa que el cuadrado $[0,1]\times[0,1]$ está cubierto de manera uniforme, sin líneas, franjas ni vacíos sistemáticos, lo cual sugiere ausencia de dependencia serial de orden 1 y de estructura de retícula visible.
+
+Esta observación se confirma formalmente con el serial test. Se obtuvo $\chi^2 = 49$, $df = 63$ y $p = 0.89$, muy por arriba de $\alpha = 0.05$, por lo que no hay evidencia para rechazar $H_0$. *En conjunto, la evidencia gráfica y numérica respalda que la secuencia generada por Wichmann-Hill no presenta dependencia serial de corto plazo.*
+
+
+
+### 2. Considera la distribución Cauchy estándar cuya densidad está dada por 
+
+$$
+f(x) = \frac{1}{\pi(1+{x^2})}
+$$
+
+***(a) Encuentra la función de distribución y su inversa*** 
+
+Para la función de distribución \(F(x)\):
+
+\[
+F(x)
+=
+\int_{-\infty}^{x}
+\frac{1}{\pi(1+t^2)}
+\,dt
+=
+\frac{1}{\pi}
+\int_{-\infty}^{x}
+\frac{1}{1+t^2}
+\,dt
+\]
+
+Como
+
+\[
+\int \frac{1}{1+t^2}\,dt = \arctan(t),
+\]
+
+tenemos:
+
+\[
+F(x)
+=
+\frac{1}{\pi}
+\left[
+\arctan(t)
+\right]_{-\infty}^{x}
+\]
+
+Por lo tanto,
+
+\[
+F(x)
+=
+\frac{1}{\pi}
+\left(
+\arctan(x)-\arctan(-\infty)
+\right)
+\]
+
+y dado que
+
+\[
+\arctan(-\infty)=-\frac{\pi}{2},
+\]
+
+obtenemos:
+
+\[
+\boxed{
+F(x)
+=
+\frac{1}{2}
++
+\frac{1}{\pi}\arctan(x)
+}
+\]
+
+### Inversa de la función de distribución
+
+Sea
+
+\[
+u=F(x)
+=
+\frac{1}{2}
++
+\frac{1}{\pi}\arctan(x).
+\]
+
+Restamos \(1/2\) en ambos lados:
+
+\[
+u-\frac{1}{2}
+=
+\frac{1}{\pi}\arctan(x).
+\]
+
+Multiplicamos por \(\pi\):
+
+\[
+\pi\left(u-\frac{1}{2}\right)
+=
+\arctan(x).
+\]
+
+Aplicando la función tangente a ambos lados:
+
+\[
+\tan\left(
+\pi\left(u-\frac{1}{2}\right)
+\right)
+=
+x.
+\]
+
+Por lo tanto, la función inversa es:
+
+\[
+\boxed{
+F^{-1}(u)
+=
+\tan\left(
+\pi\left(u-\frac{1}{2}\right)
+\right)
+}
+\]
+
+para \(0<u<1\).
+
+
+***(b) Diseña un algoritmo para simular variables aleatorias Cauchy estándar e impleméntalo***
+
+Simulamos la variables aleatorias Cauchy usando el Teorema Fundamental de la Simulación.
+
+``` {r, echo = TRUE}
+
+# Simulacion de v.a. Cauchy estandar via transformada inversa
+# F^{-1}(u) = tan(pi*(u - 1/2))
+rcauchy_estandar <- function(n) {
+  U <- runif(n)
+  X <- tan(pi * (U - 0.5))
+  return(X)
+}
+
+
+set.seed(23)
+muestra_cauchy <- rcauchy_estandar(n = 10000)
+
+# vistazo rapido a la muestra
+summary(muestra_cauchy)
+
+```
+
+***(c) Genera 100 muestras de tamaños 100, 1000, 10000 y 100000 y analiza el comportamiento de $\bar{x}$. Explica el comportamiento observado a partir de las propiedades de la distribución Cauchy.***
+
+
+``` {r, echo = TRUE}
+
+size <- c(100, 1000, 10000, 100000)
+repeticiones <- 100
+
+# lista para guardar las 100 medias muestrales de cada tamano n
+medias <- vector("list", length(size))
+names(medias) <- paste0("n_", size)
+
+for (n in size) {
+  # genera 100 muestras de tamano n y calcula la media de cada una
+  medias_n <- replicate(repeticiones, mean(rcauchy_estandar(n)))
+  medias[[paste0("n_", n)]] <- medias_n
+}
+
+# resumen de como se comporta x-barra para cada tamano de muestra
+for (n in size) {
+  cat("n =", n, "\n")
+  print(summary(medias[[paste0("n_", n)]]))
+  cat("Varianza de las medias:", var(medias[[paste0("n_", n)]]), "\n\n")
+}
+
+
+
+plots <- lapply(size, function(n) {
+  df <- data.frame(media = medias[[paste0("n_", n)]])
+  ggplot(df, aes(sample = media)) +
+    geom_qq(distribution = stats::qcauchy) +
+    geom_qq_line(distribution = stats::qcauchy, colour = "darkred") +
+    labs(title = paste0("n = ", n), x = "Teóricos", y = "Empíricos") +
+    theme_minimal()
+})
+
+wrap_plots(plots, ncol = 2)
+
+```
+
+La distribución Cauchy estándar no posee esperanza finita, pues la integral
+
+$$
+\mathbb{E}[X] = \int_{-\infty}^{\infty} \frac{x}{\pi(1+x^2)}\,dx
+$$
+
+no converge absolutamente. En consecuencia, la Ley de los Grandes Números no es aplicable y $\bar{x}$ no converge a ningún valor constante conforme $n \to \infty$.
+
+Más aún, la distribución Cauchy es estable con índice $\alpha=1$, lo cual implica que si $X_1,\dots,X_n$ son i.i.d. Cauchy$(0,1)$, entonces
+
+$$
+\bar{X} = \frac{1}{n}\sum_{i=1}^n X_i \sim \text{Cauchy}(0,1)
+$$
+
+para todo $n$. Es decir, la distribución de $\bar X$ es idéntica a la de una sola observación, independientemente del tamaño de muestra.
+
+Esto explica los resultados obtenidos: la varianza de las 100 medias muestrales no decrece de forma monótona con $n$ (133, 895, 2738 y 238 para $n=100,1000,10000,100000$), a diferencia del comportamiento esperado bajo varianza poblacional finita, donde $\text{Var}(\bar X)=\sigma^2/n \to 0$. Como $\text{Var}(X)$ tampoco existe, dicha varianza empírica no estima ninguna cantidad poblacional y fluctúa arbitrariamente entre tamaños de muestra.
+
+Asimismo, se observan valores extremos considerables en $\bar x$ para todos los tamaños de muestra, reflejo de las colas pesadas de la Cauchy: el comportamiento de la suma está dominado por su término más extremo, en vez de estabilizarse como predice el Teorema Central del Límite (el cual tampoco aplica aquí, al requerir varianza finita).
+
+En contraste, la mediana muestral permanece estable en 0, consistente con que la mediana teórica sí existe y no depende de la existencia de momentos.
+
+En conclusión, el comportamiento observado de $\bar x$ es consistente con la teoría: al no existir $\mathbb{E}[X]$, no hay convergencia de la media muestral, y por la propiedad de estabilidad de la Cauchy, $\bar X$ conserva la misma distribución Cauchy$(0,1)$ para cualquier $n$.
+
+En los cuatro tamaños de muestra ($n=100, 1000, 10000, 100000$), el grueso de los puntos centrales se ajusta razonablemente bien a la recta teórica, mientras que los cuantiles extremos se desvían de manera notable, alejándose de la línea de referencia. Este patrón se repite de forma prácticamente idéntica en los cuatro paneles, sin mostrar mejora conforme $n$ aumenta.
+
+Esto es consistente con la propiedad de estabilidad de la distribución Cauchy: dado que $\bar{X} \sim \text{Cauchy}(0,1)$ para todo $n$, no debe esperarse que el ajuste al Q-Q plot mejore al aumentar el tamaño de muestra, ya que la distribución teórica de referencia es la misma independientemente de $n$
+
+### 3. Supongamos que se desea simular de una variable aleatoria Poisson de parámetro $\lambda$.
+
+***(a) Diseña e implementa un algoritmo utilizando la función inversa generalizada y evaluando de forma exacta la función de masa, esto es, $$\mathbb{P}(X = k) = \frac{\lambda^k \exp(-\lambda)}{k!}.$$ ***
+
+Dado que la Poisson es una variable aleatoria discreta, su función de distribución acumulada se construye sumando las probabilidades puntuales:
+
+$$F(k) = P(X\le k) = \sum_{j=0}^k P(X= j)$$
+
+Sustituyendo la expresión de la masa de probabilidad, buscamos el primer valor de $k$ para el cual la suma acumulada supera (o iguala) a un número aleatorio uniforme $U$:
+
+$$F(k)= \sum_{j=0}^k\frac{\lambda^j \exp(-\lambda)}{j!} \ge U$$
+
+Es decir, el algoritmo consiste en ir acumulando los términos de la función de masa uno a uno, hasta que esa suma parcial alcance o rebase el valor de $U$; el índice $k$ en el que esto ocurre es el valor simulado de la variable Poisson.
+
+``` {r, echo = TRUE}
+rpoi_tfs <- function(n, lambda) {
+  X <- numeric(n)
+  for (i in 1:n) {
+    U <- runif(1)
+    k <- 0
+    Fx <- exp(-lambda) * lambda^k / factorial(k)  # P(X=0)
+    while (Fx < U) {
+      k <- k + 1
+      Fx <- Fx + exp(-lambda) * lambda^k / factorial(k)  # recalcula desde cero cada vez
+    }
+    X[i] <- k
+  }
+  return(X)
+}
+
+set.seed(7777)
+muestra_exacta <- rpoi_tfs(n = 10000, lambda = 5)
+
+```
+
+
+
+***(b) Genera una segunda versión del algoritmo utilizando la propiedad recursiva de la función masa. ***
+
+``` {r, echo = TRUE}
+# Algoritmo 2: transformada inversa usando la propiedad recursiva
+# P(X=k) = P(X=k-1) * lambda / k, con P(X=0) = exp(-lambda)
+rpois_recursivo <- function(n, lambda) {
+  X <- numeric(n)
+  
+  for (i in 1:n) {
+    U <- runif(1)
+    k <- 0
+    p <- exp(-lambda)  # P(X=0)
+    Fx <- p
+    
+    while (U > Fx) {
+      k <- k + 1
+      p <- p * lambda / k   # actualizacion recursiva, sin recalcular desde cero
+      Fx <- Fx + p
+    }
+    
+    X[i] <- k
+  }
+  
+  return(X)
+}
+
+set.seed(777)
+muestra_recursiva <- rpois_recursivo(n = 10000, lambda = 5)
+
+```
+
+
+***(c) Diseña e implementa el algoritmo a partir del proceso Poisson visto en clase.***
+
+``` {r, echo = TRUE}
+
+# Algoritmo 3: a partir del proceso Poisson
+# Simulamos T_1, T_2, ... ~ Exp(lambda) i.i.d. (tiempos entre llegadas)
+# y nos detenemos en el primer N tal que
+#   T_1 + ... + T_N <= 1 <= T_1 + ... + T_N + T_{N+1}
+# Entonces X = N es el numero de llegadas en [0,1]
+rpois_proceso <- function(n, lambda) {
+  X <- numeric(n)
+  
+  for (i in 1:n) {
+    N <- 0
+    S <- 0  # suma acumulada de tiempos T_1 + ... + T_N
+    
+    repeat {
+      T_sig <- rexp(1, rate = lambda)  # siguiente tiempo entre llegadas
+      if (S + T_sig > 1) break          # ya nos pasamos de 1, N se queda como esta
+      S <- S + T_sig
+      N <- N + 1
+    }
+    
+    X[i] <- N
+  }
+  
+  return(X)
+}
+
+
+muestra_proceso <- rpois_proceso(n = 10000, lambda = 5)
+```
+
+
+***(d) Verifica mediante herramientas gráficas y estadísticas apropiadas que los algoritmos producen muestras compatibles con una distribución Poisson($\lambda$).***
+
+``` {r, echo = TRUE}
+# Generamos las muestras con un lambda comun para comparar los 3 algoritmos
 set.seed(2026)
 lambda_test <- 12
-n_test      <- 10000
 
-muestras <- list(
-  "Inversa"         = rpois_inversa(n_test, lambda_test),
-  "Recursiva"       = rpois_recursiva(n_test, lambda_test),
-  "Proceso Poisson" = rpois_proceso(n_test, lambda_test)
+X_inv  <- rpoi_tfs(n = 10000, lambda = lambda_test)
+X_rec  <- rpois_recursivo(n = 10000, lambda = lambda_test)
+X_proc <- rpois_proceso(n = 10000, lambda = lambda_test)
+
+# Comparacion de media y varianza (deben ser cercanas a lambda)
+resultados <- data.frame(
+  algoritmo = c("Inversa exacta", "Recursiva", "Proceso Poisson"),
+  media     = c(mean(X_inv), mean(X_rec), mean(X_proc)),
+  varianza  = c(var(X_inv),  var(X_rec),  var(X_proc))
 )
-```
+resultados
 
-```{r momentos}
-momentos <- data.frame(
-  Algoritmo = names(muestras),
-  Media     = sapply(muestras, mean),
-  Varianza  = sapply(muestras, var)
+
+datos <- data.frame(
+  X = c(X_inv, X_rec, X_proc),
+  algoritmo = factor(rep(c("Inversa", "Recursiva", "Proceso Poisson"), each = 10000))
 )
 
-knitr::kable(momentos, digits = 3, row.names = FALSE, booktabs = TRUE,
-             caption = paste0("Media y varianza muestrales. En una Poisson(", lambda_test,
-                              ") ambas valen ", lambda_test, "."))
-```
-
-Las medias y varianzas de los tres algoritmos quedan cerca de $\lambda = `r lambda_test`$, como se espera de una Poisson, en la que media y varianza son iguales a $\lambda$.
-
-```{r validacion, fig.width=8, fig.height=3.4, out.width="100%", fig.cap="Frecuencias relativas observadas (barras) y probabilidades teóricas de una Poisson(12) (puntos)."}
-frecuencias <- do.call(rbind, lapply(names(muestras), function(nombre) {
-  X <- muestras[[nombre]]
-  k <- 0:max(X)
-  data.frame(algoritmo = nombre,
-             k         = k,
-             observada = tabulate(X + 1, nbins = length(k)) / length(X),
-             teorica   = dpois(k, lambda_test))
-}))
-frecuencias$algoritmo <- factor(frecuencias$algoritmo, levels = names(muestras))
-
-ggplot(frecuencias, aes(x = k)) +
-  geom_col(aes(y = observada), fill = "darkred", alpha = 0.85) +
-  geom_point(aes(y = teorica), size = 1.4) +
+ggplot(datos, aes(x = X)) +
+  geom_histogram(bins = 20, colour = "black", fill = "darkred") +
   facet_wrap(~ algoritmo) +
-  labs(x = "k", y = "Probabilidad") +
+  labs(
+    x = "Valor",
+    y = "Frecuencia",
+    title = expression("Comparación de muestras Poisson simuladas")
+  ) +
+  theme_minimal()
+
+
+construir_freq <- function(X, lambda, nombre) {
+  freq <- as.data.frame(table(X))
+  freq$k <- as.numeric(as.character(freq$X))
+  freq$observada <- freq$Freq / sum(freq$Freq)
+  freq$esperada <- dpois(freq$k, lambda = lambda)
+  freq$algoritmo <- nombre
+  freq
+}
+
+freq_todos <- rbind(
+  construir_freq(X_inv,  lambda_test, "Inversa"),
+  construir_freq(X_rec,  lambda_test, "Recursiva"),
+  construir_freq(X_proc, lambda_test, "Proceso Poisson")
+)
+
+ggplot(freq_todos, aes(x = k)) +
+  geom_col(aes(y = observada), fill = "darkred") +
+  geom_point(aes(y = esperada), size = 2) +
+  facet_wrap(~ algoritmo) +
+  labs(
+    x = "k",
+    y = "Probabilidad",
+    title = "Frecuencias observadas vs. teóricas por algoritmo"
+  ) +
+  theme_minimal()
+
+# Prueba chi-cuadrada de bondad de ajuste
+# H0: la muestra proviene de una Poisson(lambda)
+chi2_poisson_test <- function(X, lambda, k_max = 30) {
+  X_cat <- pmin(X, k_max)  # agrupamos la cola derecha en k_max
+  tab <- table(factor(X_cat, levels = 0:k_max))
+  obs <- as.numeric(tab)
+  
+  esp_prob <- dpois(0:(k_max - 1), lambda)
+  esp_prob <- c(esp_prob, 1 - sum(esp_prob))  # probabilidad de la cola agrupada
+  
+  chisq.test(x = obs, p = esp_prob)
+}
+
+chi2_poisson_test(X_inv, lambda_test)
+chi2_poisson_test(X_rec, lambda_test)
+chi2_poisson_test(X_proc, lambda_test)
+
+```
+Observamos que, para los tres métodos, la varianza y la esperanza estimadas coinciden entre sí, tal como se esperaría de una distribución Poisson (donde media y varianza son teóricamente iguales a $\lambda$).
+
+Por otro lado, al construir el histograma de las simulaciones, notamos que su forma se asemeja bastante a la de una distribución Poisson teórica. Esto se aprecia con mayor claridad al comparar las frecuencias observadas contra las frecuencias teóricas en una misma gráfica: las barras representan las frecuencias observadas (simuladas) y los puntos representan las frecuencias teóricas esperadas, las cuales se ajustan de manera consistente a las barras.
+
+Aplicamos la prueba chi-cuadrada de bondad de ajuste a los tres métodos, con $df=30$ en cada caso. Los resultados fueron: método de inversión ($\chi^2=23$, p-value$=0.8$), método recursivo ($\chi^2=38$, p-value$=0.1$) y método por proceso ($\chi^2=18$, p-value$=1$). En los tres casos el p-value es mayor a $\alpha=0.05$, por lo que no se rechaza $H_0$: no hay evidencia estadística suficiente para descartar que las muestras provienen de una $Poisson(\lambda)$. Esto confirma, de manera formal, lo que ya se observaba gráficamente en los histogramas.
+
+Por lo tanto los tres algoritmos implementados logran generar muestras que efectivamente siguen una distribución Poisson.
+
+
+***(e) Compara el tiempo de ejecuci ́on de los tres algoritmos para generar muestras de taãn  n = 100, 1000, 10000, 100000 y para λ = 1, 10, 50. ¿Cu ́al resulta m ́as eficiente en cada caso? Discute los resultados considerando tanto el tiempo de c ́omputo como las opera-ciones requeridas por cada algoritmo.***
+
+``` {r, echo = TRUE}
+library(microbenchmark)
+
+n_values <- c(100, 1000, 10000, 100000)
+lambda_val <- c(1, 10, 50)
+
+tiempos <- data.frame()
+
+for (lambda in lambda_val) {
+  for (n in n_values) {
+    
+    bm <- microbenchmark(
+      Inversa   = rpoi_tfs(n, lambda),
+      Recursiva = rpois_recursivo(n, lambda),
+      Proceso   = rpois_proceso(n, lambda),
+      times = 6
+    )
+    
+    tiempos <- rbind(
+      tiempos,
+      data.frame(
+        n = n,
+        lambda = lambda,
+        Inversa   = median(bm$time[bm$expr == "Inversa"])   / 1e9,
+        Recursiva = median(bm$time[bm$expr == "Recursiva"]) / 1e9,
+        Proceso   = median(bm$time[bm$expr == "Proceso"])   / 1e9
+      )
+    )
+    
+    cat("Completado: n =", n, ", lambda =", lambda, "\n")
+  }
+}
+
+print(tiempos)
+
+library(tidyr)
+library(ggplot2)
+
+tiempos_long <- pivot_longer(
+  tiempos,
+  cols = c(Inversa, Recursiva, Proceso),
+  names_to = "algoritmo",
+  values_to = "tiempo"
+)
+
+ggplot(tiempos_long, aes(x = n, y = tiempo, colour = algoritmo)) +
+  geom_line() +
+  geom_point() +
+  facet_wrap(~ lambda, labeller = label_both, scales = "free_y") +
+  scale_x_log10() +
+  labs(
+    x = "n (escala log)",
+    y = "Tiempo mediano (segundos)",
+    title = "Tiempo de ejecución por algoritmo, n y lambda"
+  ) +
   theme_minimal()
 ```
 
-En la Figura \ref{fig:validacion} las barras (frecuencias simuladas) siguen a los puntos (probabilidades teóricas) en los tres algoritmos.
+Podemos observar que el mejor algoritmo en cuanto a rapidez es el recursivo. El algoritmo recursivo el más rápuido porque usa la probabilidad anterior, mientras que el método de la inversa hace los calculos de manera repetida i en el proceso Poisson el tiempo de ejecución aumenta al aumentar la lambda.
 
-Para confirmarlo formalmente aplicamos la prueba chi-cuadrada de bondad de ajuste con $H_0$: la muestra proviene de una $\text{Poisson}(`r lambda_test`)$. La aproximación chi-cuadrada requiere frecuencias esperadas de al menos 5 en cada categoría, así que agrupamos las colas en $\{X \le a\}$ y $\{X \ge b\}$. Como $\lambda$ es conocida, los grados de libertad son el número de categorías menos uno.
 
-```{r chi2}
-chi2 <- lapply(muestras, prueba_chi2_poisson, lambda = lambda_test)
-
-tabla_chi2 <- data.frame(
-  Algoritmo        = names(chi2),
-  Categorias       = sapply(chi2, `[[`, "categorias"),
-  Estadistico      = sapply(chi2, `[[`, "estadistico"),
-  gl               = sapply(chi2, `[[`, "gl"),
-  p_valor          = sapply(chi2, `[[`, "p_valor"),
-  Esperada_minima  = sapply(chi2, `[[`, "min_esperada")
-)
-
-knitr::kable(tabla_chi2, digits = c(0, 0, 2, 0, 3, 1), row.names = FALSE, booktabs = TRUE,
-             col.names = c("Algoritmo", "Categorías", "$\\chi^2$", "gl", "Valor p",
-                           "Frecuencia esperada mínima"),
-             escape = FALSE,
-             caption = "Prueba chi-cuadrada de bondad de ajuste a una Poisson(12).")
-```
-
-Los valores p van de `r fmt(min(tabla_chi2$p_valor), 3)` a `r fmt(max(tabla_chi2$p_valor), 3)`, todos por arriba de $\alpha = 0.05$: no hay evidencia para rechazar que las muestras provienen de una $\text{Poisson}(`r lambda_test`)$. La prueba confirma lo que ya mostraban la Tabla 1 y la Figura \ref{fig:validacion}.
-
-# Tiempo de ejecución
-
-Medimos el tiempo mediano de cada algoritmo para $n = 100, 1{,}000, 10{,}000, 100{,}000$ y $\lambda = 1, 10, 50$ con el paquete `bench`, que repite cada medición al menos cinco veces. El código está en `R/benchmark.R`, que guarda los resultados en `resultados/tiempos.csv`; si ese archivo existe, este reporte lo lee en lugar de volver a medir.
-
-```{r tiempos-datos}
-if (!file.exists("resultados/tiempos.csv")) source("R/benchmark.R")
-
-tiempos <- read.csv("resultados/tiempos.csv")
-tiempos$algoritmo <- factor(tiempos$algoritmo,
-                            levels = c("Inversa", "Recursiva", "Proceso", "rpois"))
-
-# Tiempos con n = 100,000 en formato ancho
-t_max <- subset(tiempos, n == max(n))
-ancho <- reshape(t_max[, c("lambda", "algoritmo", "segundos")],
-                 idvar = "lambda", timevar = "algoritmo", direction = "wide")
-names(ancho) <- sub("segundos.", "", names(ancho), fixed = TRUE)
-
-razon <- function(a, b) ancho[[a]] / ancho[[b]]
-
-# ¿En cuántas combinaciones de n y lambda la recursiva fue la más rápida de las tres?
-mas_rapida <- by(subset(tiempos, algoritmo != "rpois"),
-                 list(tiempos$n[tiempos$algoritmo != "rpois"],
-                      tiempos$lambda[tiempos$algoritmo != "rpois"]),
-                 function(d) as.character(d$algoritmo[which.min(d$segundos)]))
-n_recursiva <- sum(unlist(mas_rapida) == "Recursiva")
-n_casos     <- length(unlist(mas_rapida))
-```
-
-```{r tiempos, fig.width=8, fig.height=3.6, out.width="100%", fig.cap="Tiempo mediano de ejecución según el tamaño de muestra, para cada valor de $\\lambda$ (ejes en escala logarítmica)."}
-ggplot(tiempos, aes(x = n, y = segundos, colour = algoritmo)) +
-  geom_line() +
-  geom_point(size = 1.5) +
-  facet_wrap(~ lambda, labeller = label_bquote(lambda == .(lambda))) +
-  scale_x_log10(breaks = c(1e2, 1e3, 1e4, 1e5),
-                labels = c("100", "1 mil", "10 mil", "100 mil")) +
-  scale_y_log10(labels = function(x) format(x, scientific = FALSE, drop0trailing = TRUE)) +
-  scale_colour_manual(values = c(Inversa = "#1F4E79", Recursiva = "darkred",
-                                 Proceso = "#E69F00", rpois = "grey50")) +
-  labs(x = "n", y = "Tiempo mediano (segundos)", colour = NULL) +
-  theme_minimal() +
-  theme(legend.position = "bottom",
-        panel.spacing.x = unit(1.6, "lines"))
-```
-
-```{r tabla-tiempos}
-tabla_tiempos <- data.frame(
-  lambda    = ancho$lambda,
-  Inversa   = ancho$Inversa,
-  Recursiva = ancho$Recursiva,
-  Proceso   = ancho$Proceso,
-  rpois     = 1000 * ancho$rpois
-)
-
-knitr::kable(tabla_tiempos, digits = c(0, 3, 3, 3, 2), row.names = FALSE, booktabs = TRUE,
-             col.names = c("$\\lambda$", "Inversa (s)", "Recursiva (s)", "Proceso (s)", "rpois (ms)"),
-             escape = FALSE,
-             caption = "Tiempo mediano para generar n = 100,000 valores.")
-```
-
-**Lo que observamos.**
-
-* **La recursiva es la más rápida de las tres** en `r if (n_recursiva == n_casos) paste("las", n_casos) else paste(n_recursiva, "de las", n_casos)` combinaciones de $n$ y $\lambda$. Con $n = 100{,}000$, la inversa exacta tarda entre `r fmt(min(razon("Inversa", "Recursiva")), 1)` y `r fmt(max(razon("Inversa", "Recursiva")), 1)` veces más, y el proceso Poisson entre `r fmt(min(razon("Proceso", "Recursiva")), 1)` y `r fmt(max(razon("Proceso", "Recursiva")), 1)` veces más.
-* **El tiempo crece linealmente con $n$** en los tres algoritmos (rectas paralelas de pendiente 1 en la Figura \ref{fig:tiempos}): cada valor se genera de forma independiente.
-* **La diferencia crece con $\lambda$.** Los tres dan en promedio del orden de $\lambda$ pasos por muestra, pero el costo de cada paso es distinto. La recursiva hace una multiplicación y una división; la inversa exacta evalúa una exponencial, una potencia y un factorial; el proceso Poisson llama a `rexp()` en cada paso, que es lo más caro. Por eso, de $\lambda = 1$ a $\lambda = 50$, el tiempo de la recursiva apenas se multiplica por `r fmt(ancho$Recursiva[ancho$lambda == 50] / ancho$Recursiva[ancho$lambda == 1], 1)`, mientras que el del proceso se multiplica por `r fmt(ancho$Proceso[ancho$lambda == 50] / ancho$Proceso[ancho$lambda == 1], 1)`. Con $\lambda$ pequeña el costo fijo de cada muestra (generar $U$ y entrar al ciclo) pesa más que los pasos del ciclo, y las diferencias se reducen.
-* **`rpois()` es mucho más rápido** (entre `r round(min(razon("Recursiva", "rpois")))` y `r round(max(razon("Recursiva", "rpois")))` veces más que la recursiva con $n = 100{,}000$), porque está escrito en C, genera toda la muestra de una vez y, según su documentación (`?rpois`), usa el algoritmo de Ahrens y Dieter (1982). En la Tabla 3 su tiempo casi no cambia de $\lambda = 10$ a $\lambda = 50$.
-
-# Conclusiones
-
-Los tres algoritmos generan muestras compatibles con una $\text{Poisson}(\lambda)$: las medias y varianzas quedan cerca de $\lambda$, las frecuencias siguen a la masa teórica y ninguna prueba chi-cuadrada rechaza al 5%. Entre los tres, el más eficiente en todos los casos es la inversa con la propiedad recursiva: hace el mismo número de pasos que la inversa exacta, pero cada paso es mucho más barato. El proceso Poisson es el más lento y el que más empeora al crecer $\lambda$.
-
-**Limitaciones.** Los dos métodos de la inversa empiezan con $e^{-\lambda}$, que en aritmética de doble precisión se vuelve 0 para $\lambda$ mayor que 745 aproximadamente; ahí la suma acumulada nunca alcanza a $U$ y el ciclo no termina. Además, los tres algoritmos tienen costo proporcional a $\lambda$, así que para $\lambda$ grande conviene un método como el que usa `rpois()`.
