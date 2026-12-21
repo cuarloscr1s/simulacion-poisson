@@ -20,7 +20,7 @@ Los tres dan en promedio del orden de $\lambda$ pasos por cada valor simulado; l
 
 ## Resultados
 
-- **Los tres generan una Poisson.** Con $\lambda = 12$ y 10,000 valores por algoritmo, la media y la varianza estimadas coinciden, como se espera de una Poisson. La prueba chi-cuadrada de bondad de ajuste (cola derecha agrupada en $k \ge 30$, 30 grados de libertad) no rechaza en ningún caso: $\chi^2 = 23$ ($p = 0.8$) para la inversa, $\chi^2 = 38$ ($p = 0.1$) para la recursiva y $\chi^2 = 18$ ($p = 1$) para el proceso Poisson.
+- **Los tres generan una Poisson.** Con $\lambda = 12$ y 10,000 valores por algoritmo, la media y la varianza estimadas coinciden, como se espera de una Poisson. La prueba chi-cuadrada de bondad de ajuste (cola derecha agrupada en $k \ge 30$, 30 grados de libertad) no rechaza en ningún caso: $\chi^2 = 23$ ($p = 0.8$) para la inversa, $\chi^2 = 38$ ($p = 0.1$) para la recursiva y $\chi^2 = 18$ ($p \approx 0.96$) para el proceso Poisson.
 
   ![Frecuencias simuladas y probabilidades teóricas de una Poisson(12) para cada algoritmo](figs/frecuencias.png)
 
